@@ -5,7 +5,7 @@
 <h1 align="center">Voice Aura</h1>
 
 <p align="center">
-  Voice-over and dubbing studio powered by Google Gemini —
+  Voice-over and dubbing studio with natural studio voices —
   30 voices, your own API key slots, projects and history.
 </p>
 
@@ -18,9 +18,9 @@ connected when it is not.
 
 ## Features
 
-- **30 Gemini voices** — Leda and Orus featured, with character covers,
+- **30 studio voices** — Leda and Orus featured, with character covers,
   emotion, speaking style, pace, and temperature controls.
-- **Your own API key slots** — add as many Gemini API key slots as you
+- **Your own API key slots** — add as many API key slots as you
   like; generation rotates to the next slot when one hits its daily
   quota (HTTP 429). No key is embedded in the app or this repository,
   and without your own slot, generation is refused.
@@ -40,9 +40,8 @@ connected when it is not.
 - **Client-only prototype** — one React TypeScript file, no server code
   in this repository. State (key slots, projects, history, settings)
   is stored in `localStorage`.
-- **Gemini calls go direct from the client** with the user's own key:
-  TTS `gemini-2.5-flash-preview-tts`, transcription
-  `gemini-3-flash-preview`.
+- **Voice calls go direct from the client** with the user's own key:
+  TTS and transcription models are configured in src/VoiceAura.tsx.
 - **Firebase is the optional sync layer** — `FIREBASE_CONFIG` ships as
   `null`. Fill in your own Firebase project to enable Google sign-in
   and per-user Firestore sync (`users/{uid}/...`, isolated per uid with
@@ -63,14 +62,14 @@ npm run dev
 ```
 
 Then open the app, go to **Settings → Key Slots**, and paste your own
-Gemini API key (create one at
-[Google AI Studio](https://aistudio.google.com/apikey)). Generation
-uses your key's quota; Google sign-in does not grant Gemini quota.
+API key (create one at
+ [the key page](https://aistudio.google.com/apikey)). Generation
+uses your key's quota; Google sign-in does not grant generation quota.
 
 Optional Firebase sync: `npm i firebase`, create a Firebase project
 with Google Authentication and Cloud Firestore, and fill
 `FIREBASE_CONFIG` in `src/VoiceAura.tsx` from your Firebase Console.
-Never put a Gemini API key in that config.
+Never put an API key in that config.
 
 ## Honest status
 
@@ -79,19 +78,19 @@ Never put a Gemini API key in that config.
   file until you add your own Firebase project — the UI says so
   instead of showing a fake sign-in.
 - There is **no server, no shared key, and no owner backdoor** in this
-  code: every Gemini call requires the user's own key slot.
+  code: every generation call requires the user's own key slot.
 - Character covers are CSS/SVG in this file; the Android build uses
   PNG character assets.
-- Quota and rate limits follow your own Gemini API key/project.
+- Quota and rate limits follow your own API key/project.
 
 ## Privacy
 
 See [docs/privacy-policy.md](docs/privacy-policy.md). In short: scripts
-and audio are sent to Google Gemini only when you press Generate,
+and audio are sent to the voice service only when you press Generate,
 Transcribe, or a voice preview, using your own key. Your key is never
 shared with other users.
 
 ## License
 
 [MIT](LICENSE) © 2026 Dwhy Wave. Voice Aura is not affiliated with
-Google; Gemini is a trademark of Google LLC.
+Google; 

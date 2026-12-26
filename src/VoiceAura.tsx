@@ -2,7 +2,7 @@
  * Voice Aura - single-file React TypeScript prototype.
  *
  * Honest scope of this file:
- * - Client-only prototype. No API key is embedded; every Gemini call uses
+ * - Client-only prototype. No API key is embedded; every generation call uses
  *   the user's own API key slot entered on the Key Slots screen.
  * - Google sign-in, per-account sync, and per-user data isolation are NOT
  *   live in this file. FIREBASE_CONFIG is null; storage is localStorage.
@@ -13,7 +13,7 @@
  * - Character covers are CSS/SVG (initial + per-voice gradient); the V
  *   logo is SVG/CSS, not an external image.
  *
- * Models: TTS gemini-2.5-flash-preview-tts, transcription gemini-3-flash-preview.
+ * Voice and transcription models are configured below.
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
@@ -27,7 +27,7 @@ const MAX_UPLOAD_BYTES = 14 * 1024 * 1024;
 type Gender = "wanita" | "pria";
 interface VoiceDef { name: string; character: string; gender: Gender; featured?: boolean }
 
-/** 30 Google Gemini voices. The name spelling is sent to Gemini exactly. */
+/** 30 studio voices. The name spelling is sent to the voice service exactly. */
 const VOICES: VoiceDef[] = [
   { name: "Leda", character: "Muda lembut", gender: "wanita", featured: true },
   { name: "Orus", character: "Tegas berwibawa", gender: "pria", featured: true },
@@ -179,7 +179,7 @@ function bytesToBase64(bytes: Uint8Array): string {
     s += String.fromCharCode(...bytes.subarray(i, i + chunk));
   return btoa(s);
 }
-/** 16-bit mono PCM from Gemini -> WAV Blob. */
+/** 16-bit mono PCM from the voice service -> WAV Blob. */
 function pcmToWav(pcm: Uint8Array, sampleRate = 24000): Blob {
   const header = new ArrayBuffer(44); const v = new DataView(header);
   const wstr = (o: number, t: string) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
@@ -234,19 +234,19 @@ async function pcmToMp3(pcm: Uint8Array, sampleRate = 24000): Promise<Blob> {
   return new Blob(parts as BlobPart[], { type: "audio/mpeg" });
 }
 
-/* ============================================================ Gemini client
+/* ============================================================ Voice client
    Every call uses the USER's own key slot. Rotation: start from the active
    slot; a slot that hits 429 is marked exhausted for the day, then the next slot is tried. */
 
 class QuotaError extends Error {}
 
-async function geminiCall(
+async function voiceCall(
   slots: KeySlot[], activeSlotId: string, model: string, body: unknown,
   onSlotUpdate: (slots: KeySlot[]) => void,
 ): Promise<any> {
   const filled = slots.filter((s) => s.key.trim());
   if (!filled.length)
-    throw new Error("Slot API key belum diisi. Buka Atur > Slot Key, lalu tempel API key Gemini kamu.");
+    throw new Error("Slot API key belum diisi. Buka Atur > Slot Key, lalu tempel API key kamu.");
   const start = Math.max(0, filled.findIndex((s) => s.id === activeSlotId));
   const ordered = [...filled.slice(start), ...filled.slice(0, start)]
     .filter((s) => s.exhaustedDate !== today());
@@ -265,7 +265,7 @@ async function geminiCall(
     }
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
-      throw new Error(`Gemini menolak permintaan (${res.status}). ${detail.slice(0, 180)}`);
+      throw new Error(`Layanan suara menolak permintaan (${res.status}). ${detail.slice(0, 180)}`);
     }
     onSlotUpdate(slots.map((s) => s.id === slot.id
       ? { ...s, usedToday: s.usageDate === today() ? s.usedToday + 1 : 1, usageDate: today() } : s));
@@ -295,20 +295,20 @@ async function generateSpeech(
         speaker, voiceConfig: { prebuiltVoiceConfig: { voiceName: multi.voices[i] } },
       })) } }
     : { voiceConfig: { prebuiltVoiceConfig: { voiceName: settings.voice } } };
-  const json = await geminiCall(slots, activeSlotId, TTS_MODEL, {
+  const json = await voiceCall(slots, activeSlotId, TTS_MODEL, {
     contents: [{ parts: [{ text: directive(settings, script) }] }],
     generationConfig: {
       responseModalities: ["AUDIO"], temperature: settings.temperature, speechConfig,
     },
   }, onSlotUpdate);
   const part = json?.candidates?.[0]?.content?.parts?.find((p: any) => p.inlineData?.data);
-  if (!part) throw new Error("Gemini tidak mengembalikan audio. Coba lagi atau ganti suara.");
+  if (!part) throw new Error("Layanan suara tidak mengembalikan audio. Coba lagi atau ganti suara.");
   const rate = /rate=(\d+)/.exec(part.inlineData.mimeType ?? "")?.[1];
   return { pcm: base64ToBytes(part.inlineData.data), sampleRate: rate ? Number(rate) : 24000 };
 }
 
 /** Per-segment transcription + translation. Video files are sent as-is
-    for transcription (Gemini accepts video), max 14 MB. */
+    for transcription (video accepted), max 14 MB. */
 async function transcribeTranslate(
   slots: KeySlot[], activeSlotId: string, file: File,
   source: LangDef, target: LangDef, onSlotUpdate: (s: KeySlot[]) => void,
@@ -319,7 +319,7 @@ async function transcribeTranslate(
     `Balas HANYA JSON array tanpa markdown: [{"start":0.0,"end":2.5,"source":"...","target":"..."}]`,
     `start/end dalam detik mengikuti ucapan asli. Terjemahan target dibuat padat agar durasinya mirip segmen asli.`,
   ].join("\n");
-  const json = await geminiCall(slots, activeSlotId, TRANSCRIBE_MODEL, {
+  const json = await voiceCall(slots, activeSlotId, TRANSCRIBE_MODEL, {
     contents: [{ parts: [
       { text: prompt },
       { inlineData: { mimeType: file.type || "audio/mpeg", data: bytesToBase64(bytes) } },
@@ -536,7 +536,7 @@ padding:16px;font:inherit;font-size:17px;line-height:1.55;color:var(--va-text)}
    1. Create a Firebase project, enable Authentication > Google and Cloud Firestore.
    2. Fill FIREBASE_CONFIG below from the Firebase Console (the Firebase web
       apiKey is a client identifier and is safe with Firestore Rules; never
-      put a Gemini API key here).
+      put an API key here).
    3. npm i firebase, then enable initFirebase() (dynamic import below).
    4. Per-user Firestore layout (isolated per uid):
         users/{uid}                      -> profile { name, email, photoURL }
@@ -1237,7 +1237,7 @@ export default function App() {
             </div>
             <p className="va-muted">{slot.key ? `Key ${maskKey(slot.key)}` : "Belum diisi"} ·
               terpakai {slot.usageDate === today() ? slot.usedToday : 0} dari {quotaPerSlot}</p>
-            <input className="va-input" type="password" placeholder="Tempel API key Gemini di sini"
+            <input className="va-input" type="password" placeholder="Tempel API key di sini"
               value={slot.key} autoComplete="off"
               onChange={(e) => setSlots(slots.map((s) => s.id === slot.id
                 ? { ...s, key: e.target.value, exhaustedDate: "" } : s))} />
@@ -1303,7 +1303,7 @@ export default function App() {
             </button>
           ))}
         </div>
-        {/* Kredit pembuat. TODO AI STUDIO/APK: payload kredit terenkripsi AES-256-GCM +
+        {/* Kredit pembuat. TODO APK: payload kredit terenkripsi AES-256-GCM +
             tanda tangan ECDSA P-256, private key TIDAK di client; tampilkan hanya hasil
             verifikasi dengan badge Terverifikasi. Di prototipe ini teks biasa. */}
         <section className="va-card" style={{ textAlign: "center" }}>
@@ -1380,7 +1380,7 @@ export default function App() {
           <h2 style={{ margin: "10px 0 2px" }}>{profile.name}</h2>
           <p className="va-muted">{FIREBASE_CONFIG
             ? "Terhubung dengan Google, data tersinkron per akun."
-            : "Mode prototipe lokal. Di versi AI Studio wajib login Google dan data tersinkron per akun."}</p>
+            : "Mode prototipe lokal. Di versi aplikasi wajib login Google dan data tersinkron per akun."}</p>
           <div className="va-two" style={{ marginTop: 12 }}>
             <div><b>{quotaLeft}/{quotaTotal}</b><br /><span className="va-muted">sisa kuota</span></div>
             <div><b>{todayItems.length}×</b><br /><span className="va-muted">generate hari ini</span></div>
@@ -1427,7 +1427,7 @@ export default function App() {
           <input className="va-input" style={{ marginTop: 10 }} value={profile.name}
             onChange={(e) => setProfile({ ...profile, name: e.target.value })} />
           <p className="va-muted">Tersimpan otomatis, avatar inisial mengikuti.
-            Di versi AI Studio nama/foto/email terisi dari login Google.</p>
+            Di versi aplikasi nama/foto/email terisi dari login Google.</p>
         </section>
       </SubPage>
     );
@@ -1435,21 +1435,21 @@ export default function App() {
 
   function AboutPage() {
     const specs: [string, string][] = [
-      ["Versi", APP_VERSION], ["Suara", "30 suara Gemini, Leda & Orus unggulan"],
+      ["Versi", APP_VERSION], ["Suara", "30 suara studio, Leda & Orus unggulan"],
       ["Emosi / Style", "12 emosi · 12 voice style"],
       ["Speaking pace", "0,50×–1,50×"], ["Bahasa", "Indonesia, English, 12 bahasa daerah"],
       ["Dubbing", "Dua arah, ikuti timing asli, audio/video maks 14 MB"],
       ["Slot API key", "Tanpa batas, rotasi 429, ±10 generate/hari/slot"],
       ["Model suara", TTS_MODEL], ["Model transkripsi", TRANSCRIBE_MODEL],
       ["Format", "WAV · MP3 · SRT"],
-      ["Platform", "Web AI Studio, lalu APK Android tanpa Play Store"],
+      ["Platform", "APK Android"],
     ];
     return (
       <SubPage title="Tentang Voice Aura">
         <section className="va-card" style={{ textAlign: "center" }}>
           <LogoV size={64} />
           <h2 style={{ margin: "8px 0 2px" }}>Voice Aura</h2>
-          <p className="va-muted">Voice over dan dubbing profesional berbasis Google Gemini.</p>
+          <p className="va-muted">Voice over dan dubbing profesional dengan suara studio natural.</p>
           <p className="va-muted">Versi {APP_VERSION}</p>
         </section>
         <div className="va-list">
@@ -1535,15 +1535,15 @@ export default function App() {
         <SubPage title="Cara Mengisi API Key">
           <section className="va-card">
             <ol style={{ lineHeight: 1.8, margin: 0, paddingLeft: 20 }}>
-              <li>Buka Google AI Studio, masuk dengan akun Google kamu.</li>
+              <li>Buka halaman API key, masuk dengan akun Google kamu.</li>
               <li>Buat API key baru, lalu salin key-nya.</li>
               <li>Tempel ke slot di Voice Aura, key tersimpan otomatis.</li>
             </ol>
-            <p className="va-muted">Login Google tidak otomatis memberi kuota Gemini;
+            <p className="va-muted">Login Google tidak otomatis memberi kuota generate;
               kuota melekat pada API key kamu sendiri.</p>
             <a className="va-primary" style={{ display: "block", textAlign: "center", textDecoration: "none" }}
               href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
-              Buat API Key di Google AI Studio</a>
+              Buat API Key</a>
           </section>
         </SubPage>
       );
@@ -1592,8 +1592,8 @@ export default function App() {
       );
       case "about": return <AboutPage />;
       case "privacy": return <SimplePage title="Privasi" lines={[
-        "API key kamu tersimpan di perangkat ini (prototipe) dan di versi AI Studio tersinkron terisolasi per akun Google lewat Firebase. Key tidak ditampilkan utuh, tidak masuk log, dan tidak dibagikan ke pengguna lain.",
-        "Generate memakai kuota API key kamu sendiri. Naskah dan audio dikirim ke Google Gemini hanya saat kamu menekan Generate, Transkrip, atau contoh suara.",
+        "API key kamu tersimpan di perangkat ini (prototipe) dan di versi aplikasi tersinkron terisolasi per akun Google lewat Firebase. Key tidak ditampilkan utuh, tidak masuk log, dan tidak dibagikan ke pengguna lain.",
+        "Generate memakai kuota API key kamu sendiri. Naskah dan audio dikirim ke layanan suara hanya saat kamu menekan Generate, Transkrip, atau contoh suara.",
       ]} />;
       case "help": return <SimplePage title="Bantuan" lines={[
         "1. Isi slot API key di Atur > Slot Key.",
