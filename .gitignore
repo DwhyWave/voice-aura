@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.*
+*.apk
+*.aab
+*.keystore
+*.jks
+google-services.json
+firebase-config.json
+.DS_Store
